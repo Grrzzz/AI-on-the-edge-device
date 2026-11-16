@@ -116,6 +116,12 @@ Conventions: no emojis, no inline handlers, ids/classes carry the view prefix (`
    `AI-on-the-edge-device__esp32cam__grrzzz_release_vX.Y.Z.zip` as asset). The device update page asks GitHub `releases/latest`.
 4. Dev builds (untagged or dirty) must always be able to update to the official release (`isNewer()` in `app.js`).
 
+**MANDATORY: the version shown in the WebUI ("Develop: develop @ <hash>" or the tag) comes from `git describe --exact-match --tags`
+in `code/main/CMakeLists.txt`, not from `RELEASE_VERSION`.** The annotated tag `vX.Y.Z-Grrzzz` must exist locally on the exact HEAD
+commit BEFORE the build (create it locally, or `git fetch --tags` after creating the release), and `touch code/main/CMakeLists.txt`.
+Otherwise the firmware shows "Develop: ..." (happened with 2.6). After the build, verify that `firmware.bin` contains
+`vX.Y.Z-Grrzzz`; if not, the release is not ready.
+
 Details that were unclear before:
 - Releases are built **locally**, not by CI. The GitHub workflow (release-please) is not used for the published releases; do not wait for it.
 - Naming: tag `vX.Y.Z-Grrzzz` (annotated), release title `X.Y.Z Grrzzz` style as in earlier releases, zip `..._grrzzz_release_vX.Y.Z.zip` (no `-Grrzzz` suffix), `RELEASE_VERSION=vX.Y.Z` without suffix.
