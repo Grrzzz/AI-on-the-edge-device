@@ -1,6 +1,7 @@
 #ifndef CLASSFLOWLIVE_H
 #define CLASSFLOWLIVE_H
 
+#include <cstdint>
 #include <string>
 #include <cJSON.h>
 
@@ -64,8 +65,11 @@ bool isAlignOk();
 /// ROI cache: one ROI of this cycle (hit: network skipped)
 void cacheRoi(bool hit);
 
-/// ROI cache statistics of the current/last cycle: ROIs looked at and answered from the cache
-void cacheStats(int &rois, int &hits);
+/// ROI cache: time saved by a hit [us], estimated from the measured duration of real network runs
+void cacheSaved(int64_t us);
+
+/// ROI cache statistics of the current/last cycle: ROIs looked at, answered from the cache and the estimated saved time [ms]
+void cacheStats(int &rois, int &hits, int &savedMs);
 
 /// JSON object for GET /api/live, the caller has to delete it
 cJSON *liveJson(bool running, const std::string &state);

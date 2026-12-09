@@ -275,8 +275,10 @@ struct CfgData {
         bool enabled = true;
         std::string model = "dig-class100_0182_s2_q.tflite"; // with extention, but without path
         float cnnGoodThreshold = 0.80;
-        bool roiCache = false;          // Skip the network for ROIs that look like in the last real run
+        bool roiCache = true;           // Skip the network for ROIs that look like in the last real run
         float roiCacheThreshold = 0.10; // Max. mean deviation of the normalized 8x8 fingerprint (0..1)
+        int roiCacheMaxAge = 10;        // Max. number of cycles in a row served from the cache, then the network runs again
+        int roiCacheMinConfidence = 80; // Results below this confidence [%] are never cached (models without confidence are not filtered)
         std::vector<RoiPerSequence> sequence;
         struct Debug {
             bool saveRoiImages = false;
@@ -293,8 +295,10 @@ struct CfgData {
         bool enabled = true;
         std::string model = "ana-class100_0201_s1_q.tflite"; // with extention, but without path
         float cnnGoodThreshold = 0.80;                       // placeholder: not in use
-        bool roiCache = false;          // Skip the network for ROIs that look like in the last real run
+        bool roiCache = true;           // Skip the network for ROIs that look like in the last real run
         float roiCacheThreshold = 0.10; // Max. mean deviation of the normalized 8x8 fingerprint (0..1)
+        int roiCacheMaxAge = 10;        // Max. number of cycles in a row served from the cache, then the network runs again
+        int roiCacheMinConfidence = 80; // Results below this confidence [%] are never cached (models without confidence are not filtered)
         std::vector<RoiPerSequence> sequence;
         struct Debug {
             bool saveRoiImages = false;

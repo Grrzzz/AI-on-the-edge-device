@@ -29,6 +29,7 @@ static const char *UNITY_TAG = "UNITYTEST_MAIN";
 #include "components/mainprocess_ctrl/test_cnnflowcontrol.cpp"
 #include "components/mainprocess_ctrl/test_flow_pp_negative.cpp"
 #include "components/mainprocess_ctrl/test_analogToDigitSync.cpp"
+#include "components/mainprocess_ctrl/test_roicache.cpp"
 #include "components/mainprocess_ctrl/test_flowpostprocessing_helper.cpp"
 #include "components/mainprocess_ctrl/test_flowpostprocessing.cpp"
 
@@ -68,6 +69,8 @@ void task_UnityTesting(void *pvParameter)
     RUN_TEST(test_analogToDigit_Standard);
     ESP_LOGI(UNITY_TAG, "---------------------------------------------------------------------------");
     RUN_TEST(test_analogToDigit_Transition);
+    ESP_LOGI(UNITY_TAG, "---------------------------------------------------------------------------");
+    RUN_TEST(test_RoiCacheFingerprint);
     ESP_LOGI(UNITY_TAG, "---------------------------------------------------------------------------");
 
     RUN_TEST(test_doFlowPP);

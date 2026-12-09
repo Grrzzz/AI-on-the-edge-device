@@ -36,3 +36,6 @@ sdkconfig.freenove-esp32s3-n16r8
 sdkconfig.nulllab-esp32s3-cam
 sdkconfig.waveshare-esp32s3-eth
 sdkconfig.xiao-esp32s3-sense
+
+# Python
+__pycache__/

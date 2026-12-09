@@ -71,6 +71,8 @@ bool ClassFlowCNNGeneral::loadParameter()
     cnnGoodThreshold = isDigit ? sectionDigitPtr->cnnGoodThreshold : 0.0;
     roiCacheEnabled = isDigit ? sectionDigitPtr->roiCache : sectionAnalogPtr->roiCache;
     roiCacheThreshold = isDigit ? sectionDigitPtr->roiCacheThreshold : sectionAnalogPtr->roiCacheThreshold;
+    roiCacheMaxAge = isDigit ? sectionDigitPtr->roiCacheMaxAge : sectionAnalogPtr->roiCacheMaxAge;
+    roiCacheMinConfidence = isDigit ? sectionDigitPtr->roiCacheMinConfidence : sectionAnalogPtr->roiCacheMinConfidence;
 
     saveImagesEnabled = isDigit ? sectionDigitPtr->debug.saveRoiImages : sectionAnalogPtr->debug.saveRoiImages;
     imagesLocation = "/sdcard" + (isDigit ? sectionDigitPtr->debug.roiImagesLocation : sectionAnalogPtr->debug.roiImagesLocation);
@@ -235,17 +237,27 @@ bool ClassFlowCNNGeneral::resolveNetworkParameter()
 }
 
 
-static const int ROI_CACHE_MAX_AGE = 10; // Forced recalculation after this many cycles
-static const int ROI_CACHE_MIN_CONFIDENCE = 80;
+// Moving average of a measured duration: the first value is taken as it is, later ones count 30 %
+static int64_t roiCacheAverage(int64_t average, int64_t sample)
+{
+    sample = sample < 1 ? 1 : sample;
+    return average == 0 ? sample : (average * 7 + sample * 3) / 10;
+}
+
+// A single cell may deviate at most this many times the mean threshold. The mean over all 64 cells hides a local change (e.g. one
+// digit stroke or the tip of a pointer), the largest single deviation does not.
+static const float ROI_CACHE_MAX_CELL_FACTOR = 4.0f;
 
 // 8x8 grayscale fingerprint, normalized to mean 0 and standard deviation 1 (robust against brightness and contrast changes)
 bool ClassFlowCNNGeneral::computeFingerprint(const CImage &img, float *out) const
 {
-    const uint8_t *data = img.getImgData();
-    const int w = img.getWidth();
-    const int h = img.getHeight();
-    const int ch = img.getChannels();
-    if (data == nullptr || w < 8 || h < 8 || ch < 1) {
+    return fingerprintFromPixels(img.getImgData(), img.getWidth(), img.getHeight(), img.getChannels(), out);
+}
+
+
+bool ClassFlowCNNGeneral::fingerprintFromPixels(const uint8_t *data, int w, int h, int ch, float *out)
+{
+    if (data == nullptr || out == nullptr || w < 8 || h < 8 || ch < 1) {
         return false;
     }
 
@@ -285,24 +297,36 @@ bool ClassFlowCNNGeneral::computeFingerprint(const CImage &img, float *out) cons
 }
 
 
-bool ClassFlowCNNGeneral::roiCacheHit(RoiData &roi, const float *fingerprint) const
+// Both fingerprints are normalized (mean 0, standard deviation 1). They match when the mean deviation stays below the threshold
+// and no single cell deviates more than ROI_CACHE_MAX_CELL_FACTOR times the threshold.
+bool ClassFlowCNNGeneral::fingerprintMatches(const float *a, const float *b, float threshold)
 {
-    if (!roiCacheEnabled || !roi.cacheValid || roi.cacheAge >= ROI_CACHE_MAX_AGE) {
+    float sum = 0.0f;
+    float maxDev = 0.0f;
+    for (int i = 0; i < 64; i++) {
+        const float d = fabsf(a[i] - b[i]);
+        sum += d;
+        if (d > maxDev) {
+            maxDev = d;
+        }
+    }
+    return (sum / 64.0f) <= threshold && maxDev <= threshold * ROI_CACHE_MAX_CELL_FACTOR;
+}
+
+
+bool ClassFlowCNNGeneral::roiCacheHit(RoiData &roi, const float *fingerprint, bool alignOk) const
+{
+    if (!roiCacheEnabled || !roi.cacheValid || roi.cacheAge >= roiCacheMaxAge) {
         return false;
     }
     // Models without a confidence (ana-cont, -1) are not filtered.
-    if (roi.cacheConfidence >= 0 && roi.cacheConfidence < ROI_CACHE_MIN_CONFIDENCE) {
+    if (roi.cacheConfidence >= 0 && roi.cacheConfidence < roiCacheMinConfidence) {
         return false;
     }
-    if (!LiveFlow::isAlignOk()) {
+    if (!alignOk) {
         return false;
     }
-
-    float dev = 0.0f;
-    for (int i = 0; i < 64; i++) {
-        dev += fabsf(fingerprint[i] - roi.cacheFingerprint[i]);
-    }
-    return (dev / 64.0f) <= roiCacheThreshold;
+    return fingerprintMatches(fingerprint, roi.cacheFingerprint, roiCacheThreshold);
 }
 
 
@@ -314,16 +338,20 @@ bool ClassFlowCNNGeneral::doInvokeCnn(const std::string time)
     // Tensors are only allocated when at least one ROI needs a real run (see ROI cache)
     bool allocated = false;
     const bool cacheable = roiCacheEnabled;
+    const bool alignOk = cacheable && LiveFlow::isAlignOk(); // once per cycle, not per ROI (mutex)
+    bool anyCacheHit = false;
 
     auto allocate = [&]() {
         if (allocated) {
             return true;
         }
+        const int64_t allocStartUs = esp_timer_get_time();
         if (!tflite->makeAllocate()) {
             LogFile.writeToFile(ESP_LOG_ERROR, TAG, "Allocation of TFLite tensors failed");
             LogFile.writeHeapInfo("invokeCnn-MakeAllocate");
             return false;
         }
+        roiAllocUs = roiCacheAverage(roiAllocUs, esp_timer_get_time() - allocStartUs);
         allocated = true;
         return true;
     };
@@ -348,7 +376,7 @@ bool ClassFlowCNNGeneral::doInvokeCnn(const std::string time)
             roi->cached = false;
             float fingerprint[64];
             const bool haveFingerprint = cacheable && computeFingerprint(*(roi->imageRoiResized), fingerprint);
-            const bool fromCache = haveFingerprint && roiCacheHit(*roi, fingerprint);
+            const bool fromCache = haveFingerprint && roiCacheHit(*roi, fingerprint, alignOk);
             if (fromCache) {
                 roi->CNNResult = roi->cacheResult;
                 roi->sCNNResult = roi->cacheSResult;
@@ -357,6 +385,8 @@ bool ClassFlowCNNGeneral::doInvokeCnn(const std::string time)
                 roi->cacheAge++;
                 roi->cached = true;
                 LiveFlow::cacheRoi(true);
+                LiveFlow::cacheSaved(roiAvgRunUs); // time the network run of this ROI would have taken
+                anyCacheHit = true;
                 logImageResult = roi->CNNResult;
                 success = true;
                 modelTypeMsg = "Type: cached";
@@ -365,7 +395,8 @@ bool ClassFlowCNNGeneral::doInvokeCnn(const std::string time)
                 return false;
             }
 
-            switch (fromCache ? CNNTYPE_AUTODETECT : cnnType) {
+            const int64_t runStartUs = esp_timer_get_time();
+            switch (fromCache ? CNNTYPE_NONE : cnnType) { // CNNTYPE_NONE: result comes from the ROI cache, no network run
                 case CNNTYPE_DIGIT_CLASS100:    // Models dig-class100*
                 case CNNTYPE_ANALOG_CLASS100: { // Models ana-class100*
                     modelTypeMsg = "Type: " +
@@ -489,8 +520,12 @@ bool ClassFlowCNNGeneral::doInvokeCnn(const std::string time)
                     break;
                 }
 
-                default:
+                default: // also CNNTYPE_NONE: cached result, 'success' was set above
                     break;
+            }
+
+            if (cacheable && !fromCache && success) {
+                roiAvgRunUs = roiCacheAverage(roiAvgRunUs, esp_timer_get_time() - runStartUs); // basis of the saved time estimate
             }
 
             if (!success) {
@@ -531,6 +566,10 @@ bool ClassFlowCNNGeneral::doInvokeCnn(const std::string time)
                 }
             }
         }
+    }
+
+    if (cacheable && anyCacheHit && !allocated) {
+        LiveFlow::cacheSaved(roiAllocUs); // all ROIs came from the cache: the tensor allocation was saved as well
     }
 
     if (allocated) {
@@ -943,6 +982,8 @@ ClassFlowCNNGeneral::~ClassFlowCNNGeneral()
             delete roi->imageRoi;
             roi->imageRoiResized = nullptr;
             roi->imageRoi = nullptr;
+            delete roi; // allocated with new in loadParameter()
+            roi = nullptr;
         }
 
         roiList.clear();

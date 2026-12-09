@@ -24,3 +24,6 @@ State of the main process (used by the cycle display of the WebUI).
 | `paused` | The countdown to the next automatic cycle is paused (see [cycle](cycle.md)). Reset by a reboot |
 | `lastSuccessSeconds` | Seconds since the last cycle without error or deviation, `-1` if there was none since boot |
 | `lastSuccess` | Local time of that cycle (`2026-11-07T10:04:12+0100`), empty if there was none |
+| `roiCache.rois` | ROIs looked at in the last completed cycle by processing with an active ROI cache |
+| `roiCache.hits` | Of these, the ROIs answered from the cache (the network did not run) |
+| `roiCache.savedMs` | Estimated time the cache saved in that cycle [ms]: reused ROIs times the measured duration of a real network run (plus the tensor allocation when all ROIs were reused) |

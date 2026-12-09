@@ -34,6 +34,7 @@ int alignMarkerCount = 0;
 std::vector<RoiResult> rois;
 int cacheRoiCount = 0;
 int cacheHitCount = 0;
+int64_t cacheSavedUs = 0;
 volatile TickType_t lastPollTick = 0; // last request of /api/live (0: never)
 
 // Short wait: the web server must not block the flow and the other way round
@@ -97,6 +98,7 @@ void begin(int cycle)
     rois.clear();
     cacheRoiCount = 0;
     cacheHitCount = 0;
+    cacheSavedUs = 0;
 }
 
 
@@ -117,11 +119,19 @@ void cacheRoi(bool hit)
 }
 
 
-void cacheStats(int &rois, int &hits)
+void cacheSaved(int64_t us)
+{
+    Lock lock;
+    cacheSavedUs += us;
+}
+
+
+void cacheStats(int &rois, int &hits, int &savedMs)
 {
     Lock lock;
     rois = cacheRoiCount;
     hits = cacheHitCount;
+    savedMs = (int)(cacheSavedUs / 1000);
 }
 
 
