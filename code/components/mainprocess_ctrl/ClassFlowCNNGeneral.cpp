@@ -71,6 +71,8 @@ bool ClassFlowCNNGeneral::loadParameter()
     cnnGoodThreshold = isDigit ? sectionDigitPtr->cnnGoodThreshold : 0.0;
     roiCacheEnabled = isDigit ? sectionDigitPtr->roiCache : sectionAnalogPtr->roiCache;
     roiCacheThreshold = isDigit ? sectionDigitPtr->roiCacheThreshold : sectionAnalogPtr->roiCacheThreshold;
+    roiCacheMaxAge = isDigit ? sectionDigitPtr->roiCacheMaxAge : sectionAnalogPtr->roiCacheMaxAge;
+    roiCacheMinConfidence = isDigit ? sectionDigitPtr->roiCacheMinConfidence : sectionAnalogPtr->roiCacheMinConfidence;
 
     saveImagesEnabled = isDigit ? sectionDigitPtr->debug.saveRoiImages : sectionAnalogPtr->debug.saveRoiImages;
     imagesLocation = "/sdcard" + (isDigit ? sectionDigitPtr->debug.roiImagesLocation : sectionAnalogPtr->debug.roiImagesLocation);
@@ -235,8 +237,13 @@ bool ClassFlowCNNGeneral::resolveNetworkParameter()
 }
 
 
-static const int ROI_CACHE_MAX_AGE = 10; // Forced recalculation after this many cycles
-static const int ROI_CACHE_MIN_CONFIDENCE = 80;
+// Moving average of a measured duration: the first value is taken as it is, later ones count 30 %
+static int64_t roiCacheAverage(int64_t average, int64_t sample)
+{
+    sample = sample < 1 ? 1 : sample;
+    return average == 0 ? sample : (average * 7 + sample * 3) / 10;
+}
+
 // A single cell may deviate at most this many times the mean threshold. The mean over all 64 cells hides a local change (e.g. one
 // digit stroke or the tip of a pointer), the largest single deviation does not.
 static const float ROI_CACHE_MAX_CELL_FACTOR = 4.0f;
@@ -309,11 +316,11 @@ bool ClassFlowCNNGeneral::fingerprintMatches(const float *a, const float *b, flo
 
 bool ClassFlowCNNGeneral::roiCacheHit(RoiData &roi, const float *fingerprint, bool alignOk) const
 {
-    if (!roiCacheEnabled || !roi.cacheValid || roi.cacheAge >= ROI_CACHE_MAX_AGE) {
+    if (!roiCacheEnabled || !roi.cacheValid || roi.cacheAge >= roiCacheMaxAge) {
         return false;
     }
     // Models without a confidence (ana-cont, -1) are not filtered.
-    if (roi.cacheConfidence >= 0 && roi.cacheConfidence < ROI_CACHE_MIN_CONFIDENCE) {
+    if (roi.cacheConfidence >= 0 && roi.cacheConfidence < roiCacheMinConfidence) {
         return false;
     }
     if (!alignOk) {
@@ -332,16 +339,19 @@ bool ClassFlowCNNGeneral::doInvokeCnn(const std::string time)
     bool allocated = false;
     const bool cacheable = roiCacheEnabled;
     const bool alignOk = cacheable && LiveFlow::isAlignOk(); // once per cycle, not per ROI (mutex)
+    bool anyCacheHit = false;
 
     auto allocate = [&]() {
         if (allocated) {
             return true;
         }
+        const int64_t allocStartUs = esp_timer_get_time();
         if (!tflite->makeAllocate()) {
             LogFile.writeToFile(ESP_LOG_ERROR, TAG, "Allocation of TFLite tensors failed");
             LogFile.writeHeapInfo("invokeCnn-MakeAllocate");
             return false;
         }
+        roiAllocUs = roiCacheAverage(roiAllocUs, esp_timer_get_time() - allocStartUs);
         allocated = true;
         return true;
     };
@@ -375,6 +385,8 @@ bool ClassFlowCNNGeneral::doInvokeCnn(const std::string time)
                 roi->cacheAge++;
                 roi->cached = true;
                 LiveFlow::cacheRoi(true);
+                LiveFlow::cacheSaved(roiAvgRunUs); // time the network run of this ROI would have taken
+                anyCacheHit = true;
                 logImageResult = roi->CNNResult;
                 success = true;
                 modelTypeMsg = "Type: cached";
@@ -383,6 +395,7 @@ bool ClassFlowCNNGeneral::doInvokeCnn(const std::string time)
                 return false;
             }
 
+            const int64_t runStartUs = esp_timer_get_time();
             switch (fromCache ? CNNTYPE_NONE : cnnType) { // CNNTYPE_NONE: result comes from the ROI cache, no network run
                 case CNNTYPE_DIGIT_CLASS100:    // Models dig-class100*
                 case CNNTYPE_ANALOG_CLASS100: { // Models ana-class100*
@@ -511,6 +524,10 @@ bool ClassFlowCNNGeneral::doInvokeCnn(const std::string time)
                     break;
             }
 
+            if (cacheable && !fromCache && success) {
+                roiAvgRunUs = roiCacheAverage(roiAvgRunUs, esp_timer_get_time() - runStartUs); // basis of the saved time estimate
+            }
+
             if (!success) {
                 LogFile.writeToFile(ESP_LOG_ERROR, TAG, "Invoke aborted");
                 return false;
@@ -549,6 +566,10 @@ bool ClassFlowCNNGeneral::doInvokeCnn(const std::string time)
                 }
             }
         }
+    }
+
+    if (cacheable && anyCacheHit && !allocated) {
+        LiveFlow::cacheSaved(roiAllocUs); // all ROIs came from the cache: the tensor allocation was saved as well
     }
 
     if (allocated) {

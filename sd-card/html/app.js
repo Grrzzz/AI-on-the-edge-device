@@ -11047,6 +11047,8 @@ const App = (() => {
           {"label": "Model", "lvl": 1, "show": ["classvisibility_digit_enabled"], "id": "digit_model", "name": "digit.model", "t": "select", "wide": true, "req": true, "opts": "models:dig", "dyn": true},
           {"label": "Caching", "beta": true, "lvl": 1, "show": ["classvisibility_digit_enabled"], "id": "digit_roicache", "name": "digit.roicache", "t": "switch", "def": "false"},
           {"label": "Cache Sensitivity", "lvl": 2, "show": ["classvisibility_digit_enabled", "classvisibility_digit_roicache"], "id": "digit_roicachethreshold", "name": "digit.roicachethreshold", "t": "number", "def": "0.10", "min": 0, "max": 1, "step": 0.01, "req": true, "adv": true},
+          {"label": "Max. Cached Cycles", "lvl": 2, "show": ["classvisibility_digit_enabled", "classvisibility_digit_roicache"], "id": "digit_roicachemaxage", "name": "digit.roicachemaxage", "t": "number", "def": "10", "min": 1, "max": 100, "req": true, "int": true, "adv": true},
+          {"label": "Min. Confidence", "lvl": 2, "show": ["classvisibility_digit_enabled", "classvisibility_digit_roicache"], "id": "digit_roicacheminconfidence", "name": "digit.roicacheminconfidence", "t": "number", "def": "80", "min": 0, "max": 100, "req": true, "int": true, "adv": true},
           {"h": "Debug", "show": ["classvisibility_digit_enabled"]},
           {"label": "Save ROI Images", "lvl": 1, "show": ["classvisibility_digit_enabled"], "id": "digit_debug_saveroiimages", "name": "digit.debug.saveroiimages", "t": "switch", "def": "false", "adv": true},
           {"label": "ROI Images Location", "lvl": 2, "show": ["classvisibility_digit_enabled", "classvisibility_digit_debug_saveroiimages"], "id": "digit_debug_roiimageslocation", "name": "digit.debug.roiimageslocation", "t": "text", "req": true},
@@ -11061,6 +11063,8 @@ const App = (() => {
           {"label": "Model", "lvl": 1, "show": ["classvisibility_analog_enabled"], "id": "analog_model", "name": "analog.model", "t": "select", "wide": true, "req": true, "opts": "models:ana", "dyn": true},
           {"label": "Caching", "beta": true, "lvl": 1, "show": ["classvisibility_analog_enabled"], "id": "analog_roicache", "name": "analog.roicache", "t": "switch", "def": "false"},
           {"label": "Cache Sensitivity", "lvl": 2, "show": ["classvisibility_analog_enabled", "classvisibility_analog_roicache"], "id": "analog_roicachethreshold", "name": "analog.roicachethreshold", "t": "number", "def": "0.10", "min": 0, "max": 1, "step": 0.01, "req": true, "adv": true},
+          {"label": "Max. Cached Cycles", "lvl": 2, "show": ["classvisibility_analog_enabled", "classvisibility_analog_roicache"], "id": "analog_roicachemaxage", "name": "analog.roicachemaxage", "t": "number", "def": "10", "min": 1, "max": 100, "req": true, "int": true, "adv": true},
+          {"label": "Min. Confidence", "lvl": 2, "show": ["classvisibility_analog_enabled", "classvisibility_analog_roicache"], "id": "analog_roicacheminconfidence", "name": "analog.roicacheminconfidence", "t": "number", "def": "80", "min": 0, "max": 100, "req": true, "int": true, "adv": true},
           {"h": "Debug", "show": ["classvisibility_analog_enabled"]},
           {"label": "Save ROI Images", "lvl": 1, "show": ["classvisibility_analog_enabled"], "id": "analog_debug_saveroiimages", "name": "analog.debug.saveroiimages", "t": "switch", "def": "false", "adv": true},
           {"label": "ROI Images Location", "lvl": 2, "show": ["classvisibility_analog_enabled", "classvisibility_analog_debug_saveroiimages"], "id": "analog_debug_roiimageslocation", "name": "analog.debug.roiimageslocation", "t": "text", "ph": "/log/analog", "req": true},
@@ -11300,22 +11304,42 @@ const App = (() => {
     digit_roicache: {
       title: 'Digit caching',
       text: 'Skips the AI for digits whose image has not changed since the last cycle and reuses the previous result. This shortens the cycle.',
-      tip: 'Reused results are marked with a dashed frame and the symbol \u21bb. Every 10th cycle, after a restart, after a configuration change and for results with a confidence below 80 % the AI runs again. The cache is kept in RAM only.',
+      tip: 'Reused results are marked with a dashed frame and the symbol \u21bb. After the set number of cached cycles in a row, after a restart, after a configuration change and for results below the minimum confidence the AI runs again. The cache is kept in RAM only.',
     },
     digit_roicachethreshold: {
       title: 'Digit cache sensitivity',
       text: 'How much a digit image may differ from the last cycle and still count as unchanged.',
       tip: 'Lower values reuse less often but react to small changes. Higher values save more time but may miss a slowly moving digit. Default 0.10.',
     },
+    digit_roicachemaxage: {
+      title: 'Max. cached cycles (digit)',
+      text: 'How many cycles in a row a digit may be taken from the cache before the AI has to look at it again.',
+      tip: 'Limits how long a wrong reuse could go unnoticed. Higher values save more time. Default 10.',
+    },
+    digit_roicacheminconfidence: {
+      title: 'Min. confidence (digit)',
+      text: 'Results of the AI below this confidence in percent are never reused.',
+      tip: 'Models without a confidence value are not filtered. Default 80.',
+    },
     analog_roicache: {
       title: 'Analog caching',
       text: 'Skips the AI for dials whose image has not changed since the last cycle and reuses the previous result. This shortens the cycle.',
-      tip: 'Reused results are marked with a dashed frame and the symbol \u21bb. Every 10th cycle, after a restart, after a configuration change and for results with a confidence below 80 % the AI runs again. The cache is kept in RAM only.',
+      tip: 'Reused results are marked with a dashed frame and the symbol \u21bb. After the set number of cached cycles in a row, after a restart, after a configuration change and for results below the minimum confidence the AI runs again. The cache is kept in RAM only.',
     },
     analog_roicachethreshold: {
       title: 'Analog cache sensitivity',
       text: 'How much a dial image may differ from the last cycle and still count as unchanged.',
       tip: 'Lower values reuse less often but react to small pointer movements. Higher values save more time but may miss a slowly moving pointer. Default 0.10.',
+    },
+    analog_roicachemaxage: {
+      title: 'Max. cached cycles (dial)',
+      text: 'How many cycles in a row a dial may be taken from the cache before the AI has to look at it again.',
+      tip: 'Limits how long a wrong reuse could go unnoticed. Higher values save more time. Default 10.',
+    },
+    analog_roicacheminconfidence: {
+      title: 'Min. confidence (dial)',
+      text: 'Results of the AI below this confidence in percent are never reused.',
+      tip: 'Models without a confidence value are not filtered. Default 80.',
     },
     digit_debug_saveroiimages: {
       title: 'Save ROI images',
@@ -13601,7 +13625,7 @@ const CycleMonitor = (() => {
       const sub = document.createElement('div');
       sub.textContent = `${rc.hits} / ${rc.rois} ROIs reused` + (rc.savedMs >= 0 ? ` \u00b7 ${(rc.savedMs / 1000).toFixed(1)} s saved` : '');
       cacheRow.append(main, sub);
-      cacheRow.title = 'ROIs reused from the previous cycle. Time saved: duration of the last cycle without cache hits minus the last cycle.';
+      cacheRow.title = 'ROIs reused from the previous cycle. Time saved: estimated from the measured AI run time of the reused ROIs.';
     }
 
     const ready = status.cycleStart === 'ready' && !stale;

@@ -28,6 +28,10 @@ class ClassFlowCNNGeneral : public ClassLogImage
 
     bool roiCacheEnabled = false;
     float roiCacheThreshold = 0.1f;
+    int roiCacheMaxAge = 10;
+    int roiCacheMinConfidence = 80;
+    int64_t roiAvgRunUs = 0;   // Measured duration of one real network run of a ROI (moving average) [us], 0: not measured yet
+    int64_t roiAllocUs = 0;    // Measured duration of allocating the tensors (moving average) [us]
 
     // ROI cache helpers (static and pure, so they can be unit tested)
     static bool fingerprintFromPixels(const uint8_t *data, int w, int h, int ch, float *out);
