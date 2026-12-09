@@ -1,6 +1,7 @@
 #ifndef CLASSFLOWLIVE_H
 #define CLASSFLOWLIVE_H
 
+#include <cstdint>
 #include <string>
 #include <cJSON.h>
 

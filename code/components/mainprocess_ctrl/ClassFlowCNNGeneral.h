@@ -1,6 +1,8 @@
 #ifndef CLASSFLOWCNNGENERAL_H
 #define CLASSFLOWCNNGENERAL_H
 
+#include <cstdint>
+
 #include "ClassFlowDefineTypes.h"
 #include "ClassLogImage.h"
 #include "CTfLiteClass.h"
