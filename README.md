@@ -15,6 +15,17 @@ backend and a one-click update from GitHub, and trims the firmware to the `esp32
   <img src="docs/images/ui-dashboard.png" width="800" alt="Dashboard">
 </p>
 
+## What is new in 2.7
+
+- **Changed: ROI caching is on by default** - the caching switches (digit and analog) are no longer beta and start switched on. A configuration that already has the setting keeps it; one without it gets caching after the update. Switch it off under `System > Setup > Recognition` if you do not want it
+- **New: advanced cache settings** - `Max. Cached Cycles` (how many cycles in a row a result may be reused, default 10) and `Min. Confidence` (results below it are never reused, default 80 %), next to `Cache Sensitivity` (default 0.10), for digits and analog separately
+- **Improved: cache hit check** - besides the mean difference, no single area of the region may change much, so a changed digit stroke or a moved pointer tip is no longer overlooked
+- **Improved: time saved** - estimated from the measured AI run time of the reused regions instead of a reference cycle
+- **Fix: reference image** - saving camera values, flash or image rotation takes a real camera picture with these values and stores it as the reference image (before, the stored picture could still show the old, too bright image). Saving only markers or regions leaves the reference image alone
+- **Fix: memory** - region data was not freed when the configuration was reloaded
+
+Tested on a device: a water meter, a few cycles with caching (7 of 8 regions reused, no error). Not tested: a longer run, a counter rollover with caching, the gas meter, the reference image save on a device.
+
 ## What is new in 2.5
 
 - **New: setup wizard (beta)** - a first start now opens a full-screen wizard: meter type and GPIO, camera, alignment markers, digit and analog regions, then WebUI security and finish. Each step has a "How it works" card, the steps are saved automatically when you move on, and you can restore a backup or import a v16 configuration at the start
