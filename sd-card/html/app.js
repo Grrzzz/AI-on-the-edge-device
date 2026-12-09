@@ -7126,7 +7126,7 @@ const App = (() => {
     </div>
     <div class="help-item">
       <h4>Saving</h4>
-      <p>Markers, digits and analog share one save bar at the bottom. A new image is saved separately on the Image tab.</p>
+      <p>Markers, digits and analog share one save bar at the bottom. When the camera values, flash or image rotation were changed, the save takes a new camera picture and stores it as the reference image.</p>
     </div>`;
 
   const WIZARD_HELP = `
@@ -8616,12 +8616,18 @@ const App = (() => {
     }
 
     let taking = false; // a picture is being taken
-    async function doTake() {
+    /** Camera values as sent to /camera?task=capture (current inputs, defaults for empty ones). */
+    function collectCaptureParams() {
       const params = {};
       CAPTURE_PARAMS.forEach(([key, name, def]) => {
         const v = camInput[name].value;
         params[key] = v === '' ? def : v;
       });
+      return params;
+    }
+
+    async function doTake() {
+      const params = collectCaptureParams();
       specialeffect = params.specialeffect;
 
       if (taking) return;
@@ -8765,10 +8771,18 @@ const App = (() => {
       if (saving) return;
       setBusy(true);
       try {
-        drawRotated(false);
-        const blob = await new Promise((resolve) => R.canvas.toBlob(resolve, 'image/jpeg', 0.95));
-        if (!blob || !(await Api.setup.uploadReferenceImage(blob))) throw new Error('Reference image upload failed');
+        // A shown picture with outdated camera values is only calculated (filters), so a real picture is taken with the values to be saved
+        let blob;
+        if (imagePending && !imageStale()) {
+          drawRotated(false);
+          blob = await new Promise((resolve) => R.canvas.toBlob(resolve, 'image/jpeg', 0.95));
+        } else {
+          blob = await captureReferenceBlob();
+        }
+        if (!blob) throw new Error('Reference image could not be created');
+        if (!(await Api.setup.uploadReferenceImage(blob))) throw new Error('Reference image upload failed');
         await Api.setup.saveConfig(delta, true);
+        firework.launch('Saved. New reference image stored, camera settings are active (no reboot needed)', 'success', 4000);
         if (destroyed) return;
         showReference(); // saved: show the stored reference again (nothing pending anymore)
       } catch (error) {
@@ -9147,10 +9161,74 @@ const App = (() => {
       updateCounts();
     }
 
+    /** Takes a real camera picture with the current camera values and renders it like the stored reference (image rotation, special effect 7). Null on failure. */
+    async function captureReferenceBlob(fromInputs = true) {
+      // Outside the image tab the camera inputs are not filled from the stored configuration: use stored values plus the edited ones
+      const params = fromInputs ? collectCaptureParams() : effectiveCaptureParams();
+      const rotation = fromInputs ? camInput['imagealignment.imagerotation'].value : effectiveValue('imagealignment.imagerotation', '0');
+      const { ok, blob } = await Api.setup.capture(params);
+      if (!ok || !blob) return null;
+      const url = URL.createObjectURL(blob);
+      try {
+        const img = await new Promise((resolve, reject) => {
+          const i = new Image();
+          i.onload = () => resolve(i);
+          i.onerror = reject;
+          i.src = url;
+        });
+        const c = document.createElement('canvas');
+        c.width = img.width;
+        c.height = img.height;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = 'rgb(250, 250, 250)';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.translate(c.width / 2, c.height / 2);
+        ctx.rotate((parseFloat(rotation) * Math.PI) / 180);
+        if (String(params.specialeffect) === '7') ctx.filter = 'invert(1)'; // grayscale on the camera, negative here (same as drawRotated)
+        ctx.drawImage(img, -img.width / 2, -img.height / 2);
+        return await new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.95));
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+
+    /** Value of a setting as it will be stored: the edited one if there is any, else the stored one, else the default. */
+    function effectiveValue(name, def) {
+      const edited = getPath(delta, name);
+      const v = edited !== undefined ? edited : getPath(cfg, name);
+      return v === undefined || v === null || v === '' ? def : String(v);
+    }
+
+    /** Camera values as /camera?task=capture takes them, from the configuration to be saved (not from the inputs). */
+    function effectiveCaptureParams() {
+      const params = {};
+      CAPTURE_PARAMS.forEach(([key, name, def]) => {
+        params[key] = effectiveValue(name, def);
+      });
+      return params;
+    }
+
+    /** True when a value that shapes the reference image (camera, flash, image rotation) was edited and differs from the stored one. */
+    function referenceConfigChanged() {
+      const same = (a, b) => {
+        const na = Number(a);
+        const nb = Number(b);
+        return a !== '' && b !== '' && !Number.isNaN(na) && !Number.isNaN(nb) ? na === nb : String(a) === String(b);
+      };
+      return CAM_FIELDS.some((f) => {
+        const edited = getPath(delta, f.name);
+        return edited !== undefined && !same(edited, getPath(cfg, f.name) ?? '');
+      });
+    }
+
     async function saveAll() {
       if (saving) return;
       setBusy(true);
       try {
+        // The reference image is renewed only when its configuration changed. Take it first: when the camera fails nothing has been written yet.
+        const renewReference = referenceConfigChanged();
+        const refBlob = renewReference ? await captureReferenceBlob(false) : null;
+        if (renewReference && !refBlob) throw new Error('Reference image could not be created');
         if (Array.isArray(markerRoi)) {
           // a marker that was moved or resized gets its new image cut from the reference image, then all new images are stored
           for (let i = 0; i < markerRoi.length; i++) {
@@ -9168,9 +9246,13 @@ const App = (() => {
             if (markerRoi[i].modified) await Api.setup.commitMarker(i + 1);
           }
         }
+        // Markers were cut from the reference the user saw; the new one is stored afterwards
+        if (refBlob && !(await Api.setup.uploadReferenceImage(refBlob))) throw new Error('Reference image upload failed');
         await Api.setup.saveConfig(delta, true);
         await sleep(500);
         if (destroyed) return;
+        if (refBlob) firework.launch('Saved. New reference image stored', 'success', 3000);
+        loadReferenceCanvas(Api.setup.referenceImageUrl());
         cfg = await Api.setup.loadConfig();
         if (destroyed) return;
         loadEditorData();
@@ -12910,9 +12992,11 @@ const App = (() => {
           s.hero.append(App.el('div', 'cfg-hero-label', 'This device'), App.el('div', 'chips'));
           panel.append(s.hero);
         }
-        if (sec.note) {
+        if (sec.note || sec.id === 'camera') {
           const note = App.el('div', 'cfg-note');
-          note.append(App.el('span', '', 'Camera image settings (zoom, brightness, exposure, flash), alignment markers and ROIs are set up on the Configuration page.'));
+          note.append(App.el('span', '', sec.id === 'camera'
+            ? 'Brightness, contrast, exposure, zoom and flash are set on the Configuration page. They are active right after saving, no reboot needed.'
+            : 'Camera image settings (zoom, brightness, exposure, flash), alignment markers and ROIs are set up on the Configuration page.'));
           const open = App.el('button', 'button', 'Open Configuration');
           open.type = 'button';
           open.dataset.action = 'open-setup';
