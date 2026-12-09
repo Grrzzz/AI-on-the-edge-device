@@ -29,8 +29,12 @@ class ClassFlowCNNGeneral : public ClassLogImage
     bool roiCacheEnabled = false;
     float roiCacheThreshold = 0.1f;
 
+    // ROI cache helpers (static and pure, so they can be unit tested)
+    static bool fingerprintFromPixels(const uint8_t *data, int w, int h, int ch, float *out);
+    static bool fingerprintMatches(const float *a, const float *b, float threshold);
+
     bool computeFingerprint(const CImage &img, float *out) const;
-    bool roiCacheHit(RoiData &roi, const float *fingerprint) const;
+    bool roiCacheHit(RoiData &roi, const float *fingerprint, bool alignOk) const;
 
     int evalAnalogNumber(int _value, int _resultPreviousNumber) const;
     int evalDigitNumber(int _value, int _valuePreviousNumber, int _resultPreviousNumber, bool _isPreviousAnalog = false,
