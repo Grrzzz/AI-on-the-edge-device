@@ -15,6 +15,11 @@ backend and a one-click update from GitHub, and trims the firmware to the `esp32
   <img src="docs/images/ui-dashboard.png" width="800" alt="Dashboard">
 </p>
 
+## What is new in 2.7.1
+
+- **Fix: fragmented PSRAM** - when the free image memory is split into pieces that are too small, every cycle failed until a manual restart. The device now restarts itself after three failed cycles in a row caused by this (not within the first 5 minutes after boot)
+- **New: PSRAM trace** - the log shows free PSRAM and the largest free block per cycle (a warning when it shrinks by 100 KB or more); `/api/status` has a `psram` block with `largestFreeBlock`, `largestMin`, `lastShrink` and `failedCycles`
+
 ## What is new in 2.7
 
 - **Changed: ROI caching is on by default** - the caching switches (digit and analog) are no longer beta and start switched on. A configuration that already has the setting keeps it; one without it gets caching after the update. Switch it off under `System > Setup > Recognition` if you do not want it
