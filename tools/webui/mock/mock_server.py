@@ -197,7 +197,8 @@ def api_status():
     return {"api_name": "status:v1", "state": "Idle - Waiting For Autostart", "stateCode": 7, "stateSeconds": waited,
             "cycle": CYCLE["n"], "autoStart": True, "running": False, "cycleStart": "ready", "processInterval": 5.0, "processTime": 12, "cycleSeconds": 0,
             "uptime": int(now - START) + 35, "error": 0, "nextRunSeconds": max(0, left), "paused": CYCLE["paused"],
-            "lastSuccessSeconds": int(now - LAST_OK), "lastSuccess": time.strftime("%Y-%m-%dT%H:%M:%S+0100", time.localtime(LAST_OK))}
+            "lastSuccessSeconds": int(now - LAST_OK), "lastSuccess": time.strftime("%Y-%m-%dT%H:%M:%S+0100", time.localtime(LAST_OK)),
+            "psram": {"free": 5900000, "largestFreeBlock": 2359296, "failedCycles": 0}}
 
 
 def api_live():

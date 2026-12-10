@@ -27,3 +27,6 @@ State of the main process (used by the cycle display of the WebUI).
 | `roiCache.rois` | ROIs looked at in the last completed cycle by processing with an active ROI cache |
 | `roiCache.hits` | Of these, the ROIs answered from the cache (the network did not run) |
 | `roiCache.savedMs` | Estimated time the cache saved in that cycle [ms]: reused ROIs times the measured duration of a real network run (plus the tensor allocation when all ROIs were reused) |
+| `psram.free` | Free PSRAM [byte] |
+| `psram.largestFreeBlock` | Largest contiguous free PSRAM block [byte]. The image buffers need about 0.9 MB in one piece: a small value with much free memory means fragmentation |
+| `psram.failedCycles` | Failed cycles in a row with a too small block. After 3 the device restarts itself (self-heal, not within the first 5 minutes after boot) |

@@ -26,6 +26,7 @@
 #include "psram.h"
 #include "CImageMod.h"
 #include "ClassFlowLive.h"
+#include "server_ota.h"
 
 #ifdef ENABLE_MQTT
 #include "interface_mqtt.h"
@@ -47,6 +48,13 @@ static int cycleCounter = 0;
 static int processingTime = 0;
 static int cacheRoisLast = 0;    // ROIs looked at / answered from the cache in the last completed cycle
 static int cacheHitsLast = 0;
+// PSRAM self-heal: the PSRAM can fragment over days of runtime, so that the large image buffers (about 0.9 MB) can no longer be
+// allocated although memory is free. Every cycle then fails and only a reboot helps. After a few failed cycles in a row
+// with a too small largest free block the device restarts itself.
+#define PSRAM_SELFHEAL_MIN_BLOCK 1000000     // Largest free PSRAM block [byte] needed for the image buffers (921601 plus margin)
+#define PSRAM_SELFHEAL_FAILED_CYCLES 3       // Failed cycles in a row (with a too small block) until the restart
+#define PSRAM_SELFHEAL_MIN_UPTIME 300        // No restart within the first seconds after boot (avoids a restart loop)
+static int psramFailedCycles = 0;
 static int cacheSavedMs = 0;     // Estimated time the cache saved in the last cycle [ms]: reused ROIs times the measured network run
 static time_t cycleStartUptime = 0; // Uptime [s] when the running cycle started
 static bool autoCountdownPaused = false;     // Countdown to the next automatic cycle is paused (config mode), reset by reboot
@@ -287,6 +295,11 @@ esp_err_t handler_api_status(httpd_req_t *req)
     cJSON_AddNumberToObject(cache, "rois", cacheRoisLast);
     cJSON_AddNumberToObject(cache, "hits", cacheHitsLast);
     cJSON_AddNumberToObject(cache, "savedMs", cacheSavedMs);
+    // PSRAM: free memory and largest free block [byte] (a small block with much free memory means fragmentation)
+    cJSON *psram = cJSON_AddObjectToObject(root, "psram");
+    cJSON_AddNumberToObject(psram, "free", (double)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    cJSON_AddNumberToObject(psram, "largestFreeBlock", (double)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+    cJSON_AddNumberToObject(psram, "failedCycles", psramFailedCycles);
     return apiSendJson(req, "200 OK", root);
 }
 
@@ -1102,9 +1115,26 @@ void task_autodoFlow(void *pvParameter)
             if (flowctrl.doFlowImageEvaluation(getCurrentTimeString(DEFAULT_TIME_FORMAT))) {
                 LogFile.writeToFile(ESP_LOG_INFO, TAG,
                                     "Image evaluation completed (" + std::to_string(getUptime() - cycleStartTime) + "s)");
+                psramFailedCycles = 0;
             }
             else {
                 LogFile.writeToFile(ESP_LOG_ERROR, TAG, "Image evaluation: Process error occured");
+
+                // PSRAM self-heal: failed cycle while the largest free block is too small for the image buffers
+                const size_t largestBlock = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+                if (largestBlock < PSRAM_SELFHEAL_MIN_BLOCK) {
+                    psramFailedCycles++;
+                    LogFile.writeToFile(ESP_LOG_WARN, TAG,
+                                        "PSRAM fragmented: Largest free block " + std::to_string(largestBlock) + " byte, failed cycles in a row: " +
+                                            std::to_string(psramFailedCycles) + "/" + std::to_string(PSRAM_SELFHEAL_FAILED_CYCLES));
+                    if (psramFailedCycles >= PSRAM_SELFHEAL_FAILED_CYCLES && getUptime() >= PSRAM_SELFHEAL_MIN_UPTIME) {
+                        LogFile.writeToFile(ESP_LOG_ERROR, TAG, "PSRAM too fragmented to process images -> restart device");
+                        doReboot();
+                    }
+                }
+                else {
+                    psramFailedCycles = 0; // Failure has another cause
+                }
             }
 
             taskAutoFlowState = FLOW_TASK_STATE_PUBLISH_DATA; // Continue with TASKS after FLOW FINISHED
