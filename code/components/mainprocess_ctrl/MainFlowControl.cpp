@@ -55,6 +55,14 @@ static int cacheHitsLast = 0;
 #define PSRAM_SELFHEAL_FAILED_CYCLES 3       // Failed cycles in a row (with a too small block) until the restart
 #define PSRAM_SELFHEAL_MIN_UPTIME 300        // No restart within the first seconds after boot (avoids a restart loop)
 static int psramFailedCycles = 0;
+// PSRAM trace: largest free block at the end of each cycle, to see when and in which cycle it shrinks (fragmentation)
+#define PSRAM_SHRINK_REPORT_BYTES 100000     // A drop of the largest free block by at least this much between two cycles is recorded
+static size_t psramLargestPrev = 0;          // Largest free block at the end of the previous cycle [byte]
+static size_t psramLargestMin = 0;           // Smallest value of it since boot [byte], 0: not measured yet
+static int psramShrinkCycle = 0;             // Cycle in which the block last shrank (0: never since boot)
+static size_t psramShrinkFrom = 0;           // Largest free block before / after that cycle [byte]
+static size_t psramShrinkTo = 0;
+static time_t psramShrinkUptime = 0;         // Uptime [s] of that cycle
 static int cacheSavedMs = 0;     // Estimated time the cache saved in the last cycle [ms]: reused ROIs times the measured network run
 static time_t cycleStartUptime = 0; // Uptime [s] when the running cycle started
 static bool autoCountdownPaused = false;     // Countdown to the next automatic cycle is paused (config mode), reset by reboot
@@ -300,6 +308,14 @@ esp_err_t handler_api_status(httpd_req_t *req)
     cJSON_AddNumberToObject(psram, "free", (double)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     cJSON_AddNumberToObject(psram, "largestFreeBlock", (double)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
     cJSON_AddNumberToObject(psram, "failedCycles", psramFailedCycles);
+    cJSON_AddNumberToObject(psram, "largestAtCycleEnd", (double)psramLargestPrev);
+    cJSON_AddNumberToObject(psram, "largestMin", (double)psramLargestMin);
+    // Last time the largest free block shrank by 100 KB or more between two cycles (cycle 0: never since boot)
+    cJSON *shrink = cJSON_AddObjectToObject(psram, "lastShrink");
+    cJSON_AddNumberToObject(shrink, "cycle", psramShrinkCycle);
+    cJSON_AddNumberToObject(shrink, "from", (double)psramShrinkFrom);
+    cJSON_AddNumberToObject(shrink, "to", (double)psramShrinkTo);
+    cJSON_AddNumberToObject(shrink, "uptime", (double)psramShrinkUptime);
     return apiSendJson(req, "200 OK", root);
 }
 
@@ -1205,6 +1221,26 @@ void task_autodoFlow(void *pvParameter)
                 cacheRoisLast = rois;
                 cacheHitsLast = hits;
                 cacheSavedMs = savedMs;
+            }
+            {
+                // PSRAM trace: record the largest free block at the end of the cycle and when it shrinks
+                const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+                LogFile.writeToFile(ESP_LOG_INFO, TAG,
+                                    "PSRAM: free " + std::to_string(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) + " byte, largest free block " +
+                                        std::to_string(largest) + " byte");
+                if (psramLargestMin == 0 || largest < psramLargestMin) {
+                    psramLargestMin = largest;
+                }
+                if (psramLargestPrev > 0 && largest + PSRAM_SHRINK_REPORT_BYTES <= psramLargestPrev) {
+                    psramShrinkCycle = cycleCounter;
+                    psramShrinkFrom = psramLargestPrev;
+                    psramShrinkTo = largest;
+                    psramShrinkUptime = getUptime();
+                    LogFile.writeToFile(ESP_LOG_WARN, TAG,
+                                        "PSRAM: Largest free block shrank in cycle #" + std::to_string(cycleCounter) + " from " +
+                                            std::to_string(psramLargestPrev) + " to " + std::to_string(largest) + " byte");
+                }
+                psramLargestPrev = largest;
             }
             // Cycle finished -> Logfile
             LogFile.writeToFile(ESP_LOG_INFO, TAG,

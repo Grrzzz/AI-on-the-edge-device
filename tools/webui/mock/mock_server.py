@@ -198,7 +198,8 @@ def api_status():
             "cycle": CYCLE["n"], "autoStart": True, "running": False, "cycleStart": "ready", "processInterval": 5.0, "processTime": 12, "cycleSeconds": 0,
             "uptime": int(now - START) + 35, "error": 0, "nextRunSeconds": max(0, left), "paused": CYCLE["paused"],
             "lastSuccessSeconds": int(now - LAST_OK), "lastSuccess": time.strftime("%Y-%m-%dT%H:%M:%S+0100", time.localtime(LAST_OK)),
-            "psram": {"free": 5900000, "largestFreeBlock": 2359296, "failedCycles": 0}}
+            "psram": {"free": 5900000, "largestFreeBlock": 2359296, "failedCycles": 0, "largestAtCycleEnd": 2359296, "largestMin": 2359296,
+                      "lastShrink": {"cycle": 0, "from": 0, "to": 0, "uptime": 0}}}
 
 
 def api_live():

@@ -30,3 +30,6 @@ State of the main process (used by the cycle display of the WebUI).
 | `psram.free` | Free PSRAM [byte] |
 | `psram.largestFreeBlock` | Largest contiguous free PSRAM block [byte]. The image buffers need about 0.9 MB in one piece: a small value with much free memory means fragmentation |
 | `psram.failedCycles` | Failed cycles in a row with a too small block. After 3 the device restarts itself (self-heal, not within the first 5 minutes after boot) |
+| `psram.largestAtCycleEnd` | Largest contiguous free PSRAM block at the end of the last completed cycle [byte] |
+| `psram.largestMin` | Smallest value of it since boot [byte], `0` before the first cycle ends |
+| `psram.lastShrink` | Last cycle in which the largest block shrank by 100 KB or more compared to the cycle before: `cycle` (`0` = never since boot), `from`, `to` [byte], `uptime` [s]. Finds the moment fragmentation starts |
