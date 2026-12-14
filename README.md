@@ -15,6 +15,11 @@ backend and a one-click update from GitHub, and trims the firmware to the `esp32
   <img src="docs/images/ui-dashboard.png" width="800" alt="Dashboard">
 </p>
 
+## What is new in 2.8
+
+- **New: self-healing value check** - a misread value below the max. rate used to become the new reference and every correct reading was then discarded as negative, in one case for 17 hours. A step much larger than the recent ones is now held (status `W02`, the last good value stays) until the following readings confirm it. If such a jump was taken over anyway and consistent readings stay just below it, the reference is corrected (WARN in the log). Active when the max. rate check is on
+- **Changed: status `W02 Large step held, awaiting confirmation`** - shown in the dashboard like the other rate notes, documented in the REST and MQTT references
+
 ## What is new in 2.7.1
 
 - **Fix: fragmented PSRAM** - when the free image memory is split into pieces that are too small, every cycle failed until a manual restart. The device now restarts itself after three failed cycles in a row caused by this (not within the first 5 minutes after boot)
