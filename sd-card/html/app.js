@@ -4962,6 +4962,7 @@ const App = (() => {
   const STATUS_TEXT = {
     '000': ['Valid'],
     W01: ['Empty / Invalid Data'],
+    W02: ['Large Step Held', 'Use Fallback Value'],
     E91: ['Rate Negative', 'Use Fallback Value'],
     E92: ['Rate Too High (<)', 'Use Fallback Value'],
     E93: ['Rate Too High (>)', 'Use Fallback Value'],
@@ -5721,7 +5722,7 @@ const App = (() => {
   const PLOT_MAX_POINTS = 240;
   const plotFileCache = new Map(); // 'name|size' -> parsed rows [{t, name, v}]
 
-  const plotIssue = (code) => (code === '000' || code === '' ? 0 : ['W01', 'E91', 'E92', 'E93'].includes(code) ? 1 : 2);
+  const plotIssue = (code) => (code === '000' || code === '' ? 0 : ['W01', 'W02', 'E91', 'E92', 'E93'].includes(code) ? 1 : 2);
 
   const parseDataTime = (text) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})/.exec(text);
@@ -6075,14 +6076,14 @@ const App = (() => {
           const fallback = show(data.fallback_value?.[seq]);
           const fbTime = String(data.timestamp_fallbackvalue?.[seq] ?? '');
           const statusCode = String(data.value_status?.[seq] ?? '').substring(0, 3);
-          const isOk = ['', '000', 'E91'].includes(statusCode);
+          const isOk = ['', '000', 'W02', 'E91'].includes(statusCode);
 
           const card = el('div', `card dash-hero ${isOk ? 'status-valid' : 'status-err'}`);
 
           // status as badge next to the sequence name (the second line of some states becomes a note below the counter)
           const statusText = String(data.value_status?.[seq] ?? '');
           const statusEntry = STATUS_TEXT[statusCode];
-          const badgeClass = statusCode === '000' || statusText === '' ? 'badge-success' : ['W01', 'E91', 'E92', 'E93'].includes(statusCode) ? 'badge-warning' : 'badge-error';
+          const badgeClass = statusCode === '000' || statusText === '' ? 'badge-success' : ['W01', 'W02', 'E91', 'E92', 'E93'].includes(statusCode) ? 'badge-warning' : 'badge-error';
           const badge = el('span', `badge ${badgeClass}`, statusEntry ? statusEntry[0] : statusText);
           badge.title = statusText;
           const head = el('div', 'dash-hero-head');

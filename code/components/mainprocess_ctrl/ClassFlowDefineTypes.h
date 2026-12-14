@@ -6,6 +6,7 @@
 #include "cfgDataStruct.h"
 #include "CImage.h"
 #include "CImageJpg.h"
+#include "ValueGuard.h"
 
 
 enum CNNType {
@@ -93,6 +94,7 @@ struct SequenceData {
     std::string sValueStatus = "";        // Value status
 
     const struct PostProcessingPerSequence *paramPostProc = nullptr;
+    ValueGuard valueGuard; // Self-healing plausibility guard (hold large steps, roll back outliers)
 };
 
 #endif // CLASSFLOWDEFINETYPES_H

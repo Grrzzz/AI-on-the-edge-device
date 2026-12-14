@@ -1,3 +1,4 @@
+#include <cmath>
 #include "ClassFlowPostProcessing.h"
 #include "../../include/defines.h"
 
@@ -302,6 +303,16 @@ bool ClassFlowPostProcessing::doFlow(std::string zwtime)
                     RatePerSelection = sequence->ratePerInterval;
                 }
 
+                /* Max. increase since the fallback value that the rate check allows (0 = rate check off, self-healing guard inactive) */
+                double allowedDelta = 0.0;
+                if (sequence->paramPostProc->maxRateCheckType == RATE_PER_MIN) {
+                    allowedDelta = fabs((double)sequence->paramPostProc->maxRate) * (timeDeltaToFallbackValue / 60.0);
+                }
+                else if (sequence->paramPostProc->maxRateCheckType == RATE_PER_INTERVAL) {
+                    allowedDelta = fabs((double)sequence->paramPostProc->maxRate);
+                }
+                bool isValueHealed = false;
+
                 /* Check for rate too high */
                 if (sequence->paramPostProc->maxRateCheckType > RATE_CHECK_OFF) {
                     LogFile.writeToFile(ESP_LOG_DEBUG, TAG, "Sequence: " + sequence->sequenceName + " | Checking for max. rate deviation");
@@ -354,6 +365,43 @@ bool ClassFlowPostProcessing::doFlow(std::string zwtime)
                          * threshold (diagnostic purpose) */
                         sequence->timeFallbackValue = sequence->timeProcessed;
                         sequence->sTimeFallbackValue = convertTimeToString(sequence->timeFallbackValue, TIME_FORMAT_OUTPUT);
+
+                        /* Self-healing: consistent readings just below a taken-over jump -> the jump was an outlier */
+                        if (sequence->valueGuard.checkNegative(sequence->actualValue, allowedDelta)) {
+                            LogFile.writeToFile(ESP_LOG_WARN, TAG,
+                                                "Sequence: " + sequence->sequenceName + " | Reference value was an outlier, corrected from " +
+                                                    to_stringWithPrecision(sequence->fallbackValue, sequence->decimalPlaceCount) + " to " +
+                                                    to_stringWithPrecision(sequence->actualValue, sequence->decimalPlaceCount));
+                            sequence->isActualValueConfirmed = true;
+                            sequence->ratePerMin = 0;
+                            sequence->ratePerInterval = 0;
+                            isValueHealed = true;
+                        }
+                    }
+                }
+
+                /* Self-healing: a step much larger than the recent ones has to be confirmed by the following readings */
+                if (sequence->isActualValueConfirmed && !isValueHealed) {
+                    switch (sequence->valueGuard.checkAccepted(sequence->actualValue, sequence->fallbackValue, allowedDelta)) {
+                    case ValueGuard::HOLD_NEW:
+                    case ValueGuard::HOLD_PENDING:
+                        sequence->sValueStatus = std::string(VALUE_STATUS_W02_VALUE_HELD) +
+                                                 " | Held value: " + to_stringWithPrecision(sequence->actualValue, sequence->decimalPlaceCount) +
+                                                 ", Using fallback: " + to_stringWithPrecision(sequence->fallbackValue, sequence->decimalPlaceCount + 1);
+                        LogFile.writeToFile(ESP_LOG_WARN, TAG, "Sequence: " + sequence->sequenceName + " | Status: " + sequence->sValueStatus);
+                        sequence->isActualValueConfirmed = false;
+                        break;
+                    case ValueGuard::ACCEPT_AFTER_CONFIRM:
+                        LogFile.writeToFile(ESP_LOG_WARN, TAG,
+                                            "Sequence: " + sequence->sequenceName + " | Large step confirmed by following readings: " +
+                                                to_stringWithPrecision(sequence->fallbackValue, sequence->decimalPlaceCount) + " -> " +
+                                                to_stringWithPrecision(sequence->actualValue, sequence->decimalPlaceCount));
+                        break;
+                    case ValueGuard::ACCEPT_OUTLIER_DISCARDED:
+                        LogFile.writeToFile(ESP_LOG_INFO, TAG, "Sequence: " + sequence->sequenceName + " | Held large step was an outlier, discarded");
+                        break;
+                    default:
+                        break;
                     }
                 }
 
@@ -706,6 +754,7 @@ bool ClassFlowPostProcessing::setFallbackValue(double value, std::string sequenc
                 sequence->fallbackValue = ReturnRawValueAsDouble;
             }
 
+            sequence->valueGuard.reset(); // Value set from outside: forget candidates and jumps
             time(&(sequence->timeFallbackValue)); // Timezone is already set at boot
             sequence->sTimeFallbackValue = convertTimeToString(sequence->timeFallbackValue, TIME_FORMAT_OUTPUT);
             sequence->sFallbackValue = to_stringWithPrecision(sequence->fallbackValue, sequence->decimalPlaceCount + 1);

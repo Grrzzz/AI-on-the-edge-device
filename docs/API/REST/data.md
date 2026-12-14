@@ -16,6 +16,7 @@ Retrieve and query system data and CSV log files with support for metadata, full
   `time, sequence name, raw value, actual value, fallback value, rate per min, absolute change, process status, results of digit ROIs, results of analog ROIs`
 * **Process Status Codes**:
   * `000`: Valid, no deviation
+  * `W02`: Large step held until confirmed by the following readings, use fallback value as actual value (information only)
   * `E91`: Small negative rate, use fallback value as actual value (information only)
   * `E92`: Negative rate larger than specified max rate (error)
   * `E93`: Positive rate larger than specified max rate (error)
