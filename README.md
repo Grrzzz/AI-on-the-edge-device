@@ -15,6 +15,11 @@ backend and a one-click update from GitHub, and trims the firmware to the `esp32
   <img src="docs/images/ui-dashboard.png" width="800" alt="Dashboard">
 </p>
 
+## What is new in 2.9
+
+- **New: integer digit correction (status `W03`)** - when a reading is far off the reference value because one integer digit was misread (for example a 7 read as 2), the integer part is taken from the reference value and the fractional digits from the reading. The corrected value is used only if it lies just above the reference value (up to 0.2, or the max. rate if smaller) and still passes the rate and step checks. Needs the reference value (fallback) and decimal places
+- **New: restart after a failed initialization** - if the process stays in "Initialization Failed" for 10 minutes without any user action, the device restarts (typical cause: a PSRAM allocation failure after a camera re-initialization, one device stayed down for 33 hours). Only when the failure happens after at least 5 minutes of uptime, so a configuration error right after boot cannot cause a restart loop
+
 ## What is new in 2.8
 
 - **New: self-healing value check** - a misread value below the max. rate used to become the new reference and every correct reading was then discarded as negative, in one case for 17 hours. A step much larger than the recent ones is now held (status `W02`, the last good value stays) until the following readings confirm it. If such a jump was taken over anyway and consistent readings stay just below it, the reference is corrected (WARN in the log). Active when the max. rate check is on
