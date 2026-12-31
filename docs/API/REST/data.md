@@ -17,6 +17,7 @@ Retrieve and query system data and CSV log files with support for metadata, full
 * **Process Status Codes**:
   * `000`: Valid, no deviation
   * `W02`: Large step held until confirmed by the following readings, use fallback value as actual value (information only)
+  * `W03`: One misread integer digit corrected using the reference value (information only)
   * `E91`: Small negative rate, use fallback value as actual value (information only)
   * `E92`: Negative rate larger than specified max rate (error)
   * `E93`: Positive rate larger than specified max rate (error)

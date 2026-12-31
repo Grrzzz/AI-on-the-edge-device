@@ -53,6 +53,7 @@ static int cacheHitsLast = 0;
 // with a too small largest free block the device restarts itself.
 #define PSRAM_SELFHEAL_MIN_BLOCK 1000000     // Largest free PSRAM block [byte] needed for the image buffers (921601 plus margin)
 #define PSRAM_SELFHEAL_FAILED_CYCLES 3       // Failed cycles in a row (with a too small block) until the restart
+#define INIT_FAILED_RESTART_DELAY 600         // Seconds to wait in state "Initialization Failed" for a user action, then restart the device
 #define PSRAM_SELFHEAL_MIN_UPTIME 300        // No restart within the first seconds after boot (avoids a restart loop)
 static int psramFailedCycles = 0;
 // PSRAM trace: largest free block at the end of each cycle, to see when and in which cycle it shrinks (fragmentation)
@@ -1023,8 +1024,20 @@ void task_autodoFlow(void *pvParameter)
                 }
 #endif // ENABLE_MQTT
 
+                // Restart only when the failure happened after a stable start: a failure right after boot (e.g. wrong configuration)
+                // would otherwise end in a restart loop. A failed init at runtime is typically a PSRAM allocation problem after a
+                // camera re-initialization, which a restart cures.
+                const bool restartOnInitFailed = getUptime() >= PSRAM_SELFHEAL_MIN_UPTIME;
+                const uint32_t initFailedSince = getUptime();
+
                 while (true) { // Waiting for a REQUEST
                     vTaskDelay(1000 / portTICK_PERIOD_MS);
+                    if (restartOnInitFailed && getUptime() - initFailedSince >= INIT_FAILED_RESTART_DELAY) {
+                        LogFile.writeToFile(ESP_LOG_ERROR, TAG, "Initialization failed for " + std::to_string(INIT_FAILED_RESTART_DELAY) +
+                                                                    "s without user action -> restart device (PSRAM largest free block " +
+                                                                    std::to_string(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)) + ")");
+                        doReboot();
+                    }
                     if (reloadConfig) { // Possibility to manual retrigger a cycle with parameter reload when init is already failed
                         reloadConfig = false;
                         manualFlowStart = false; // parameter reload has higher prio

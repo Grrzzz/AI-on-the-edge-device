@@ -263,6 +263,7 @@ CONFIG_WPA_11R_SUPPORT=n
 #define VALUE_STATUS_000_VALID              "000 Valid"
 #define VALUE_STATUS_W01_EMPTY_DATA         "W01 Empty data"
 #define VALUE_STATUS_W02_VALUE_HELD         "W02 Large step held, awaiting confirmation"
+#define VALUE_STATUS_W03_DIGITS_CORRECTED   "W03 Integer digits corrected"
 #define VALUE_STATUS_001_DATA_N_SUBST       "E90 No data to substitute N"
 #define VALUE_STATUS_002_RATE_NEGATIVE      "E91 Rate negative"
 #define VALUE_STATUS_003_RATE_TOO_HIGH_NEG  "E92 Rate too high (<)"

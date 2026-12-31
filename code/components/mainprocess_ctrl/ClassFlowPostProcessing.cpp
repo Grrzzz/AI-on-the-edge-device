@@ -1,4 +1,8 @@
 #include <cmath>
+#include <algorithm>
+
+#define DIGIT_CORRECT_MIN_DEVIATION 0.5 // Only readings at least this far from the reference value are corrected
+#define DIGIT_CORRECT_WINDOW 0.2        // Corrected value must lie in [reference, reference + window]
 #include "ClassFlowPostProcessing.h"
 #include "../../include/defines.h"
 
@@ -255,6 +259,7 @@ bool ClassFlowPostProcessing::doFlow(std::string zwtime)
         ESP_LOGI(TAG, "After converting to double: sActualValue: %s, actualValue: %f", sActualValue.c_str(), sequence->actualValue);
 #endif // DEBUG_DETAIL_ON
 
+        bool isDigitCorrected = false;
         if (sequence->paramPostProc->useFallbackValue) {
             /* Load fallback value if not yet loaded during init due to missing valid system time */
             loadFallbackValue();
@@ -263,6 +268,30 @@ bool ClassFlowPostProcessing::doFlow(std::string zwtime)
             if (sequence->isFallbackValueValid) {
                 /* Update fallbackValue */
                 sequence->sFallbackValue = to_stringWithPrecision(sequence->fallbackValue, sequence->decimalPlaceCount);
+
+                /* Integer digit correction: a reading far away from the reference value usually has one misread integer digit
+                 * (e.g. 7 read as 2). The fractional digits are fine in that case, so take the integer part from the reference value
+                 * and accept the result only when it lies just above the reference value (unique candidate). */
+                if (sequence->decimalPlaceCount > 0 && sequence->sRawValue.find('N') == std::string::npos &&
+                    fabs(sequence->actualValue - sequence->fallbackValue) >= DIGIT_CORRECT_MIN_DEVIATION) {
+                    double window = DIGIT_CORRECT_WINDOW;
+                    if (sequence->paramPostProc->maxRateCheckType == RATE_PER_INTERVAL) {
+                        window = std::min(window, fabs((double)sequence->paramPostProc->maxRate));
+                    }
+                    const double frac = sequence->actualValue - floor(sequence->actualValue);
+                    for (int k = -1; k <= 1; k++) {
+                        const double candidate = floor(sequence->fallbackValue) + k + frac;
+                        if (candidate >= sequence->fallbackValue && candidate <= sequence->fallbackValue + window) {
+                            LogFile.writeToFile(ESP_LOG_WARN, TAG,
+                                                "Sequence: " + sequence->sequenceName + " | Integer digits corrected: " +
+                                                    to_stringWithPrecision(sequence->actualValue, sequence->decimalPlaceCount) + " -> " +
+                                                    to_stringWithPrecision(candidate, sequence->decimalPlaceCount));
+                            sequence->actualValue = candidate;
+                            isDigitCorrected = true;
+                            break;
+                        }
+                    }
+                }
 
                 /* Check digit plausibility (only supported when using class-11 model (0-9 + NaN)) */
                 if (!sequence->digitRoi.empty() && flowDigit != NULL && flowDigit->getCNNType() == CNNTYPE_DIGIT_CLASS11) {
@@ -425,7 +454,8 @@ bool ClassFlowPostProcessing::doFlow(std::string zwtime)
                 sequence->isFallbackValueValid = true;
                 updateFallbackValue = true;
 
-                sequence->sValueStatus = std::string(VALUE_STATUS_000_VALID);
+                sequence->sValueStatus = isDigitCorrected ? std::string(VALUE_STATUS_W03_DIGITS_CORRECTED) + " | Raw: " + sequence->sRawValue
+                                                          : std::string(VALUE_STATUS_000_VALID);
             }
             else { // Value of actual reading is invalid, use fallback value and force rates to zero
                 sequence->ratePerMin = 0;
